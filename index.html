@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>GPT 流量統計助手 (自帶 Key 版)</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        .container { display: flex; flex-direction: column; gap: 20px; }
+        
+        /* ✨ 新增：API Key 輸入區塊樣式 */
+        .key-section { background: #f8f9fa; padding: 15px; border-radius: 8px; border: 1px solid #ddd; }
+        .key-section input { width: 70%; padding: 8px; }
+        
+        #chat-box { border: 1px solid #ccc; height: 300px; overflow-y: scroll; padding: 10px; border-radius: 5px; background: #fff;}
+        .message { margin: 5px 0; padding: 8px; border-radius: 5px; }
+        .user { background-color: #e3f2fd; text-align: right; }
+        .bot { background-color: #f1f1f1; }
+        
+        .input-area { display: flex; gap: 10px; }
+        .msg-input { flex: 1; padding: 10px; }
+        button { padding: 10px 20px; cursor: pointer; background-color: #007bff; color: white; border: none; border-radius: 4px;}
+        button:hover { background-color: #0056b3; }
+        #chart-container { margin-top: 30px; border-top: 2px solid #eee; padding-top: 20px; }
+    </style>
+</head>
+<body>
+
+    <h1>🤖 GPT 聊天與統計 (BYOK版)</h1>
+
+    <div class="container">
+        <div class="key-section">
+            <label>🔑 請輸入 OpenAI API Key：</label>
+            <input type="password" id="api-key-input" placeholder="sk-..." onchange="saveKey()">
+        </div>
+
+        <div>
+            <div id="chat-box"></div>
+            <div class="input-area">
+                <input type="text" class="msg-input" id="user-input" placeholder="輸入訊息..." onkeydown="if(event.key==='Enter') sendMessage()">
+                <button onclick="sendMessage()">發送</button>
+            </div>
+        </div>
+
+        <div id="chart-container">
+            <h2>📊 使用頻率統計</h2>
+            <canvas id="usageChart"></canvas>
+        </div>
+    </div>
+
+    <script>
+        // ✨ 新增：頁面載入時，嘗試從瀏覽器記憶體讀取 Key
+        window.addEventListener('load', () => {
+            const savedKey = localStorage.getItem('gpt_api_key');
+            if (savedKey) {
+                document.getElementById('api-key-input').value = savedKey;
+            }
+            initChart();
+        });
+
+        // ✨ 新增：當使用者輸入 Key 時，自動存到瀏覽器
+        function saveKey() {
+            const key = document.getElementById('api-key-input').value;
+            localStorage.setItem('gpt_api_key', key);
+        }
+
+        async function sendMessage() {
+            const inputField = document.getElementById('user-input');
+            const keyField = document.getElementById('api-key-input'); // ✨ 獲取 Key 欄位
+            const message = inputField.value;
+            const apiKey = keyField.value; // ✨ 獲取 Key 值
+
+            if (!message) return;
+            if (!apiKey) {
+                alert("請先輸入 API Key 才能使用喔！");
+                return;
+            }
+
+            addMessage(message, 'user');
+            inputField.value = '';
+
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    // ✨ 修改：將 apiKey 一併打包發送給後端
+                    body: JSON.stringify({ 
+                        message: message, 
+                        apiKey: apiKey 
+                    })
+                });
+                const data = await response.json();
+
+                if (data.status === 'error') {
+                    addMessage("錯誤: " + data.reply, 'bot');
+                } else {
+                    addMessage(data.reply, 'bot');
+                    updateChart();
+                }
+            } catch (error) {
+                addMessage("連線錯誤", 'bot');
+            }
+        }
+
+        function addMessage(text, sender) {
+            const chatBox = document.getElementById('chat-box');
+            const div = document.createElement('div');
+            div.className = `message ${sender}`;
+            div.textContent = (sender === 'user' ? '你: ' : 'GPT: ') + text;
+            chatBox.appendChild(div);
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        // --- 以下圖表程式碼不變 ---
+        let usageChart;
+        async function initChart() {
+            const ctx = document.getElementById('usageChart').getContext('2d');
+            usageChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'API 呼叫次數',
+                        data: [],
+                        backgroundColor: '#36a2eb'
+                    }]
+                },
+                options: { scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+            });
+            updateChart();
+        }
+
+        async function updateChart() {
+            const response = await fetch('/api/stats');
+            const stats = await response.json();
+            usageChart.data.labels = stats.labels;
+            usageChart.data.datasets[0].data = stats.data;
+            usageChart.update();
+        }
+    </script>
+</body>
+</html>
